@@ -70,6 +70,8 @@ func TestIntegration(t *testing.T) {
 				})
 
 				ctx = ntf.WithBugsnagContext(ctx, "User batch job")
+				ctx = ntf.WithFeatureFlag(ctx, "search", "beta")
+				ctx = ntf.WithFeatureFlag(ctx, "new-layout", "")
 
 				ctx = ntf.WithMetadata(ctx, "myTab", map[string]interface{}{"hello": 423})
 				ctx = ntf.WithMetadatum(ctx, "myTab", "goodbye", "cruel world")
@@ -95,6 +97,10 @@ func TestIntegration(t *testing.T) {
 						"severityReason": { "type": "userSpecifiedSeverity" },
 						"unhandled": true,
 						"context": "User batch job",
+						"featureFlags": [
+							{ "featureFlag": "search", "variant": "beta" },
+							{ "featureFlag": "new-layout" }
+						],
 						"app": { "version": "5.2.3", "releaseStage": "staging", "duration": "<<PRESENCE>>" },
 						"device": { "hostname": "%s", "osName": "%s", "osVersion": "<<PRESENCE>>", "runtimeMetrics": "<<PRESENCE>>", "goroutineCount": "<<PRESENCE>>", "runtimeVersions": { "go": "%s" } },
 						"user": { "id": "1234", "name": "River Tam", "email": "river@serenity.space" },

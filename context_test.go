@@ -3,6 +3,8 @@ package bugsnag
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -71,6 +73,7 @@ func TestContextWithMethods(t *testing.T) {
 			panickyFunc func()
 		}{
 			{"WithBreadcrumb", func() { n.WithBreadcrumb(ctx, Breadcrumb{}) }},
+			{"WithFeatureFlag", func() { n.WithFeatureFlag(ctx, "search", "beta") }},
 			{"WithBugsnagContext", func() { n.WithBugsnagContext(ctx, "whatever") }},
 			{"WithMetadata", func() { n.WithMetadata(ctx, "whatever", map[string]interface{}{}) }},
 			{"WithMetadatum", func() { n.WithMetadatum(ctx, "whatever", "foo", "bar") }},
@@ -87,6 +90,38 @@ func TestContextWithMethods(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestFeatureFlags(t *testing.T) {
+	t.Parallel()
+	n, err := New(Configuration{APIKey: "1234abcd1234abcd1234abcd1234abcd", AppVersion: "1.2.3", ReleaseStage: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+
+	parent := n.WithFeatureFlag(context.Background(), "search", "control")
+	child := n.WithFeatureFlag(parent, "search", "beta")
+	child = n.WithFeatureFlag(child, "new-layout", "")
+	restored := n.Deserialize(context.Background(), n.Serialize(child))
+	want := []JSONFeatureFlag{{Name: "search", Variant: "beta"}, {Name: "new-layout"}}
+	if got := getAttachedContextData(restored).FeatureFlags; !slices.Equal(got, want) {
+		t.Fatalf("flags after serialization: got %v, want %v", got, want)
+	}
+
+	// Keep unrelated flags from Notify, but prefer the variant at the error site.
+	ctx := n.WithFeatureFlag(parent, "sidebar", "large")
+	report, _ := n.makeReport(ctx, Wrap(restored, errors.New("search failed")))
+	want = []JSONFeatureFlag{{Name: "search", Variant: "beta"}, {Name: "sidebar", Variant: "large"}, {Name: "new-layout"}}
+	if got := report.Events[0].FeatureFlags; !slices.Equal(got, want) {
+		t.Errorf("flags in error report: got %v, want %v", got, want)
+	}
+	if got := getAttachedContextData(parent).FeatureFlags; !slices.Equal(got, []JSONFeatureFlag{{Name: "search", Variant: "control"}}) {
+		t.Errorf("parent flags changed: %v", got)
+	}
+	if got := getAttachedContextData(ctx).FeatureFlags[0].Variant; got != "control" {
+		t.Errorf("report changed the original variant to %q", got)
+	}
 }
 
 func TestCtxSerialization(t *testing.T) {
