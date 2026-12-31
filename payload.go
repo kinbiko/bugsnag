@@ -131,6 +131,8 @@ type JSONEvent struct {
 	// This list is sequential and ordered newest to oldest.
 	Breadcrumbs []*JSONBreadcrumb `json:"breadcrumbs,omitempty"`
 
+	FeatureFlags []JSONFeatureFlag `json:"featureFlags,omitempty"`
+
 	Request *JSONRequest `json:"request,omitempty"`
 
 	User *JSONUser `json:"user,omitempty"`
@@ -150,6 +152,12 @@ type JSONEvent struct {
 	// grouping on the Bugsnag dashboard.
 	//  **Warning: Do not set unless you're 100% sure of what you're doing.**
 	GroupingHash string `json:"groupingHash,omitempty"`
+}
+
+// JSONFeatureFlag identifies a feature enabled when the error occurred.
+type JSONFeatureFlag struct {
+	Name    string `json:"featureFlag"`
+	Variant string `json:"variant,omitempty"`
 }
 
 // JSONException is the error or panic that occurred during this the surrounding event.

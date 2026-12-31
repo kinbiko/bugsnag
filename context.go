@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -97,10 +98,40 @@ func (b bcType) val() string {
 }
 
 type ctxData struct {
-	BContext    string                            `json:"cx"`
-	Breadcrumbs []Breadcrumb                      `json:"bc"`
-	User        *User                             `json:"us"`
-	Metadata    map[string]map[string]interface{} `json:"md"`
+	BContext     string                            `json:"cx"`
+	Breadcrumbs  []Breadcrumb                      `json:"bc"`
+	FeatureFlags []JSONFeatureFlag                 `json:"ff,omitempty"`
+	User         *User                             `json:"us"`
+	Metadata     map[string]map[string]interface{} `json:"md"`
+}
+
+// WithFeatureFlag records an enabled feature for subsequent error reports.
+// Pass an empty variant if the feature has no variants. Reusing the same name
+// replaces the variant in the returned context without changing the parent.
+func (n *Notifier) WithFeatureFlag(ctx context.Context, featureFlag, variant string) context.Context {
+	if ctx == nil {
+		return nil
+	}
+	data := *getAttachedContextData(ctx)
+	flag := JSONFeatureFlag{Name: featureFlag, Variant: variant}
+	data.FeatureFlags = mergeFeatureFlags(slices.Clone(data.FeatureFlags), flag)
+	return context.WithValue(ctx, ctxDataKey, &data)
+}
+
+// Merge into a private copy so that a wrapped error can override a variant
+// without changing flags in the context passed to Notify.
+func mergeFeatureFlags(flags []JSONFeatureFlag, incoming ...JSONFeatureFlag) []JSONFeatureFlag {
+	for _, flag := range incoming {
+		index := slices.IndexFunc(flags, func(existing JSONFeatureFlag) bool {
+			return existing.Name == flag.Name
+		})
+		if index < 0 {
+			flags = append(flags, flag)
+		} else {
+			flags[index] = flag
+		}
+	}
+	return flags
 }
 
 // Breadcrumb represents user- and system-initiated events which led up
@@ -263,20 +294,22 @@ func initializeMetadataTab(ctx context.Context, tab string) map[string]map[strin
 }
 
 type jsonCtxData struct {
-	bContext    string
-	breadcrumbs []*JSONBreadcrumb
-	user        *JSONUser
-	session     *JSONSession
-	metadata    map[string]map[string]interface{}
+	bContext     string
+	breadcrumbs  []*JSONBreadcrumb
+	featureFlags []JSONFeatureFlag
+	user         *JSONUser
+	session      *JSONSession
+	metadata     map[string]map[string]interface{}
 }
 
 func extractAugmentedContextData(ctx context.Context, err error, unhandled bool) (*jsonCtxData, context.Context) {
 	data := &jsonCtxData{
-		bContext:    getAttachedContextData(ctx).BContext,
-		breadcrumbs: makeBreadcrumbs(ctx),
-		user:        getAttachedContextData(ctx).User,
-		session:     makeJSONSession(ctx, unhandled),
-		metadata:    getAttachedContextData(ctx).Metadata,
+		bContext:     getAttachedContextData(ctx).BContext,
+		breadcrumbs:  makeBreadcrumbs(ctx),
+		featureFlags: slices.Clone(getAttachedContextData(ctx).FeatureFlags),
+		user:         getAttachedContextData(ctx).User,
+		session:      makeJSONSession(ctx, unhandled),
+		metadata:     getAttachedContextData(ctx).Metadata,
 	}
 	lowestCtx := ctx
 	lowestErr := err
@@ -307,6 +340,7 @@ func (data *jsonCtxData) updateFromCtx(ctx context.Context, unhandled bool) {
 	if dataBreadcrumbs := makeBreadcrumbs(ctx); dataBreadcrumbs != nil {
 		data.breadcrumbs = dataBreadcrumbs
 	}
+	data.featureFlags = mergeFeatureFlags(data.featureFlags, getAttachedContextData(ctx).FeatureFlags...)
 	if dataUser := getAttachedContextData(ctx).User; dataUser != nil {
 		data.user = dataUser
 	}

@@ -52,6 +52,7 @@ func (a *application) callServer(ctx context.Context, client pb.CommentServiceCl
 
 	ctx = a.ntf.WithBugsnagContext(ctx, "users/123/comments") // Pretend that this is a HTTP endpoint that initiated the gRPC call
 	ctx = a.ntf.WithMetadata(ctx, "gRPC", map[string]interface{}{"client": "comments"})
+	ctx = a.ntf.WithFeatureFlag(ctx, "comment-ranking", "recent-first")
 	ctx = a.ntf.WithUser(ctx, bugsnag.User{ID: "123", Name: "River Tam", Email: "river@serentiy.space"})
 	ctx = metadata.AppendToOutgoingContext(ctx, "bugsnag-diagnostics", string(a.ntf.Serialize(ctx)))
 
